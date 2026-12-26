@@ -56,13 +56,18 @@ Pass packet_path (the packet folder reported at the top of this message) to ever
    tell the human what it shows. Never ask for a key in chat.
    If a mechanism is knocked out, do not lead with it. Build the specification around
    what the closest references lack, and say what that difference is.
-   If the search was unavailable, say so to the human and carry on without a chart.
+   If every search was unavailable, say so to the human and carry on without a chart. If only
+   some worked (say GitHub but not patents), chart what you could fetch, and tell the human
+   first that patents were not searched.
+   A stored repository is only its README, and a stored paper only its abstract. Before a
+   "no" that matters, fetch the source file or page that would show it.
 4. Write patty-packet/SPECIFICATION.md (format below).
 5. Call patty_figures with one figure per drawing.
 6. Call patty_check. Fix every error it reports and call it again until it passes.
 7. Call patty_build. Pass what the human has told you (inventors, first public
    disclosure). Do not invent any of it; leave out what you do not know.
-8. Tell the human what is in the packet, the result for each mechanism in the prior art
+8. Tell the human first whether it looks worth filing and what was not searched
+   (SUMMARY.md has both), then what is in the packet, the result for each mechanism in the prior art
    chart (knocked out, closest reference and difference, or nothing close found), what
    you could not verify, and that FILING_STEPS.md is theirs to follow. Stop there.
 
@@ -165,6 +170,7 @@ Use these second-level headings, in this order:
 - No limiting language: "the invention is", "the present invention", "must", "essential",
   "critical", "always". Use "in some embodiments", "may", "for example".
 - Keep the abstract to 150 words or fewer.
+- Number the claims "1. ", "2. ", one paragraph each, with a blank line between them.
 
 ## Figures (patty_figures)
 One JSON object per figure. All figures are black on white, one figure per file.

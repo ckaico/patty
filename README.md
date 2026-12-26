@@ -1,16 +1,76 @@
 # Patty
 
-Version 0.6.0
+**Say "patent this repo" to Claude Code. Get a straight answer on whether it's worth it, and a US provisional patent application drafted from your code if it is.**
 
-A local MCP server for software inventions. It reads a repository with you and does three jobs:
+![Two pages of the specification and one drawing that Patty made from a small public repo](docs/packet.png)
 
-- **Patent this repo.** Finds the mechanisms in the code, compares each with the closest prior art it can find, records whether each is worth protecting, and prepares a US provisional patent application.
-- **Build around a patent.** Charts every independent claim of someone else's patent against the code, element by element, and shows where a change would take an element out.
-- **Trademark.** Knockout check and the fields for a US trademark application.
+<sub>Pages 1 and 7 and a drawing from a real run on [Backtalk](https://github.com/ckaico/backtalk), one of my own repos. Not filed.</sub>
 
-You approve what it prepares, then sign, pay and submit in your own USPTO account. The server never signs, submits or pays. It never says an invention is novel or patentable, or that code is clear of a patent.
+## Install
 
-**Patty prepares documents for you to file yourself. It is not a law firm and this is not legal advice.**
+In Claude Code, one line:
+
+```
+/plugin install patty --marketplace ckaico/patty
+```
+
+Then open any software repo and say **"patent this repo"**. You need Node 20 or later. No account, no key, no build step.
+
+<details><summary>Older Claude Code, Cursor, Codex and other MCP hosts</summary>
+
+Claude Code before 2.1.275 takes two lines:
+
+```
+/plugin marketplace add ckaico/patty
+/plugin install patty@patty
+```
+
+Any other MCP host runs the stdio command `npx -y github:ckaico/patty`:
+
+```json
+{ "mcpServers": { "patty": { "command": "npx", "args": ["-y", "github:ckaico/patty"] } } }
+```
+
+</details>
+
+## It will tell you no
+
+Most code isn't worth a patent, and Patty is built to say so. This is what it said about Backtalk, a tool that writes words on your GitHub contribution graph:
+
+> **Probably not on what was found: nothing marked yes, 3 of 4 marked maybe. No patents were searched, so this rests on less than it should.**
+>
+> **Placement in the widest run of empty past weeks.** Worth protecting? Maybe: the charted tools have the user choose the position, and a copy would be visible. Finding the longest free interval is a textbook step in scheduling [...]
+
+That run was on a machine that couldn't reach Google Patents. Patty put that in the headline, because a missing search should never read like a clean one.
+
+## What you get
+
+| You say | You get |
+|---|---|
+| "patent this repo" | What in your code is worth protecting, compared with the closest prior art it found, then the application: specification, drawings, cover sheet, dates and filing steps. |
+| "help me build around US1234567B2" | Every independent claim of that patent set against your code, element by element, and what you could change to take an element out. |
+| "trademark this name" | Exact matches in the USPTO register, domains, package registries and GitHub, plus the fields for the application. |
+
+Read `SUMMARY.md` first. It's one page.
+
+## Why not just ask Claude?
+
+Because Claude on its own can cite a line that isn't there, or a patent that doesn't say that. Patty's checker opens the files:
+
+- every `file:line` it cites has to exist and contain the quoted code;
+- every quote from a patent or project has to be in the text it downloaded;
+- every number in a drawing has to be in the description, and the reverse;
+- if one reference has every element, the mechanism is marked **knocked out**, and it can't be marked worth protecting.
+
+The PDFs aren't built until that passes. It checks citations. It can't tell you whether an invention is new, non-obvious or eligible, and neither can Claude.
+
+## What it won't do
+
+It never signs, submits or pays: that's you, in your own USPTO account. It never says something is patentable, or that your code is clear of a patent. **Patty prepares documents for you to file yourself. It is not a law firm and this is not legal advice.** For anything that matters, take the packet to a registered patent practitioner.
+
+Your code isn't sent anywhere by Patty. Search queries that describe your mechanisms go to Google Patents, arXiv and GitHub; `PATTY_OFFLINE=1` turns them off. [Every request it makes](#network-use).
+
+---
 
 ## How it works
 
@@ -33,49 +93,7 @@ The MCP host (Claude Code, Cursor, Codex) does the reading and the writing. The 
 
 A product is covered by a claim only if it has every element of it. The chart shows which elements the code has. It is a literal reading, not a freedom-to-operate opinion.
 
-## Install
-
-Needs [bun](https://bun.sh) 1.1 or later. Node is not required.
-
-In Claude Code, one line:
-
-```bash
-claude mcp add patty -- bunx github:ckaico/patty
-```
-
-Add `--scope user` to have it in every project. In any other MCP host the server is the stdio command `bunx github:ckaico/patty`:
-
-```json
-{ "mcpServers": { "patty": { "command": "bunx", "args": ["github:ckaico/patty"] } } }
-```
-
-Then open a software repo and say "patent this repo".
-
-`bunx` keeps the copy it first downloaded. To install or move to a specific release, pin its tag: `bunx github:ckaico/patty#v0.6.0`.
-
-### From a clone
-
-To work on Patty itself, or to pin a copy, clone the repository and run it from its folder:
-
-```bash
-git clone https://github.com/ckaico/patty && cd patty
-```
-
-```bash
-bun install
-```
-
-```bash
-claude mcp add patty -- bun "$PWD/src/index.ts"
-```
-
-Add `--scope user` to have it in every project. Any other MCP host takes the same stdio command:
-
-```json
-{ "mcpServers": { "patty": { "command": "bun", "args": ["/absolute/path/to/patty/src/index.ts"] } } }
-```
-
-### Connections
+## Better patent search (optional)
 
 Patty has no accounts of its own. Every outside service is the user's: they sign up, they pay where it charges, and the key stays on their machine. `patty_sources` shows the whole picture, and with `test: true` tries each connection and reports what is left on a keyed plan.
 
@@ -127,7 +145,7 @@ Then, in any software repo, say "patent this repo" or "help me build around US12
 | `patty_prior_art` | `queries[]`, `fetch[]`, `packet_path` | `queries`: searches patents (Google Patents, plus the USPTO Open Data Portal, EPO OPS and PQAI where connected, merged with each hit's sources), papers (arXiv) and repositories (GitHub) and adds titled, linked results to `PRIOR_ART.md`. `fetch`: reads references in full (publication numbers or URLs), stores them under `references/` and returns each patent's similar documents and citations. A failed search is written as "Search unavailable" and does not block the packet. |
 | `patty_figures` | `figures[]`, `packet_path` | Renders SVG drawings from JSON: `flow` (flowchart with decisions, side boxes, rejoin and loop-back arrows), `block` (boxes and data tables on a grid, arrows routed), `canvas` (exact coordinates). Black on white, reference numerals, one figure per file. Returns each figure's numerals and layout warnings. |
 | `patty_check` | `packet_path` | The lint. See below. |
-| `patty_build` | `packet_path`, optional `inventors`, `first_public_disclosure`, `nothing_public_yet`, `filed` | Runs the check. For a clearance packet, writes `CLEARANCE_REPORT.md`. For a provisional packet, writes `specification.pdf`, `drawings.pdf`, `COVER_SHEET.md`, `FILING_STEPS.md`, `DOCKET.md`. Facts not supplied are marked for the human; none are guessed. |
+| `patty_build` | `packet_path`, optional `inventors`, `first_public_disclosure`, `nothing_public_yet`, `filed` | Runs the check. For a clearance packet, writes `CLEARANCE_REPORT.md`. For a provisional packet, writes `SUMMARY.md`, `specification.pdf`, `drawings.pdf`, `COVER_SHEET.md`, `FILING_STEPS.md`, `DOCKET.md`. Facts not supplied are marked for the human; none are guessed. |
 | `patty_sources` | `test` | Lists every outside service Patty can use, whether it is connected, and how to connect your own account. With `test`, tries each one. |
 | `patty_tm_check` | `mark`, `goods_services`, `packet_path` | Trademark knockout: the USPTO register for the name as typed (through GleanMark, a third party), exact-name domain registrations and what they serve, same-name packages and accounts, Wikipedia. Writes `TM_KNOCKOUT.md` and `TM_FIELDS.md`. Does not search sound-alikes, similar marks or logos. |
 
@@ -137,6 +155,7 @@ Then, in any software repo, say "patent this repo" or "help me build around US12
 
 ```
 patty-packet/
+  SUMMARY.md           one page: worth filing or not, what was searched, the clock
   EVIDENCE.md          each mechanism, with file:line citations into the repo   (host writes)
   SPECIFICATION.md     the disclosure                                           (host writes)
   figures/*.svg        drawings; figures/source.json keeps the JSON they came from
@@ -154,8 +173,6 @@ patty-packet/
 ```
 
 The numbered steps end sign, submit, pay, in that order, because that is the order of Patent Center's screens: the fee is paid after the submission receipt.
-
-No example packet is included in this repository. A packet describes an invention, and an unfiled one does not belong in a public repository.
 
 ### File formats
 
@@ -241,61 +258,23 @@ A query describes the mechanism being searched for. For an unfiled invention, th
 
 What the host model does with your code is the host's business, not this server's.
 
-## Checked against primary sources
+## Develop
 
-Read on 2026-11-08. Each row says what was read and what it showed. The generated documents state no fee amounts; the amounts here are a dated observation, not something the code uses.
+Needs [bun](https://bun.sh) 1.1 or later.
 
-| Topic | Source | What it showed |
-|---|---|---|
-| Provisional filing fee | USPTO fee schedule, "Effective January 19, 2025 (Last revised November 1, 2026)" | Fee codes 1005/2005/3005, 37 CFR 1.16(d): $325 undiscounted, $130 small entity, $65 micro entity. |
-| Trademark application fee | USPTO trademark fee information page | Base application $350 per class; surcharges for insufficient information and for free-form identification text. |
-| Form numbers | USPTO patent forms page | PTO/SB/16 is the Provisional Application for Patent Cover Sheet, with a Patent Center version marked recommended. PTO/SB/15A is the Certification of Micro Entity Status, gross income basis. |
-| Cover sheet contents | 37 CFR 1.51(c)(1) (eCFR, title 37 current to 2026-11-05); USPTO provisional application page | Application type, inventor names and residences, title, attorney or agent and docket number if any, correspondence address, any US Government interest. All inventors are named. |
-| Specification format | 37 CFR 1.52, 1.72 (eCFR) | Margins of at least 2.0 cm top, right and bottom and 2.5 cm left; 1.5 or double line spacing; nonscript font; pages numbered consecutively; claims and abstract each start on a separate sheet; abstract preferably 150 words or fewer; title at most 500 characters. |
-| Drawing format | 37 CFR 1.84(g), (i), (t) (eCFR) | Margins of at least 2.5 cm top and left, 1.5 cm right, 1.0 cm bottom; a wide view may be turned so the top of the sheet is on the right-hand side; sheets numbered as sheet/total at the top of the sight. |
-| Signatures | 37 CFR 1.4(d)(2)(i), 2.193, 11.18 (eCFR) | The person signing inserts their own S-signature between forward slashes. A trademark electronic signature is personally entered by the person named as signatory. |
-| AI tools and filing | USPTO, "Guidance on Use of Artificial Intelligence-Based Tools in Practice Before the USPTO", 89 FR 25609, 11 April 2024 | A signature has to be personally entered by a natural person and cannot be applied by a tool. A USPTO.gov account belongs to one individual and may not be shared. |
-| Patent Center | Patent Center User Guide, September 2025 edition; USPTO Patent Center page | Registered users only, with identity verification (required for all users since 11 September 2025) and two-step sign-in. New submission, Utility Provisional. Application data, upload documents, calculate fees, confirm and submit, submission receipt, pay fees. PDF limit 25 MB. Files named Specification or Drawing get that document description. |
-| PDF requirements | Patent Center PDF Guidelines (page last updated 2 October 2024) | Letter or A4; PDF version 1.1 to 1.6; all fonts embedded and licensed for embedding; no encryption, no layers. |
-| Twelve-month period | 35 U.S.C. 119(e) (govinfo, 2024 edition); USPTO provisional application page | Twelve months from the provisional filing date, moved to the next business day when it falls on a Saturday, Sunday or federal holiday; not extendable. |
-| Grace period | 35 U.S.C. 102(b)(1) (govinfo, 2024 edition); USPTO provisional application page | Disclosures by the inventor one year or less before the effective filing date are excepted. The USPTO page adds that such a disclosure may preclude patenting in foreign countries. |
-| Patent search | Live requests | `https://patents.google.com/xhr/query?url=<encoded query>&exp=` returned JSON without a key. It is undocumented and can change. `search.patentsview.org` no longer resolves and `patentsview.org/apis` redirects to the USPTO Open Data Portal. `api.uspto.gov/api/v1/patent/applications/search` answered 401 without a key. |
-| Trademark search | `tmsearch.uspto.gov`; USPTO "Trademark search system updates" page (updated 5 October 2026) | A web application. No public search API is documented on it. Signed in, it has a beta image search: upload artwork, get similar marks. |
-| Trademark register lookup | Live requests to `gleanmark.com/mcp`, 2026-11-10 | Answers `search_trademarks` without a sign-in (its own page states 10 requests a minute). Returned 27 records for "Argyle", including two registered marks in classes 9 and 42, with data through 2026-11-09. Its similar-marks tool needs a sign-in and was not tested. |
-| USPTO Open Data Portal | `data.uspto.gov/swagger/swagger.yaml` and `odp-common-base.yaml` (the portal's OpenAPI files), read 2026-11-11 in a browser; the portal's front page | Search is `GET /api/v1/patent/applications/search` with `q` (boolean AND, OR, NOT, phrases, `field:value`), `limit`, `fields`; one record is `GET /api/v1/patent/applications/{number}/meta-data`; both answer `PatentDataResponse` (`count`, `patentFileWrapperDataBag[].applicationMetaData` with `applicationStatusDescriptionText`, `applicationStatusDate`, `patentNumber`, `inventionTitle`, `earliestPublicationNumber`). The key goes in `X-API-KEY`. 404 means no matching records. Since 18 June 2026 the portal itself needs a signed-in USPTO.gov account with multi-factor authentication, and keys of accounts with an incomplete profile were deactivated on 8 October 2026. The "ODP API Query Spec" PDF was fetched but its text could not be extracted, so it was not used. Without a key the API answers 401. |
-| EPO Open Patent Services | OPS v3.2 reference guide, version 1.3.20 (June 2024); OPS OpenAPI file `ops.epo.org/wsdl/ops.yaml`; the OPS page on epo.org; `fulltext-documents.xsd` and `exchange-documents.xsd`, all read 2026-11-11 | OAuth client credentials: `POST /3.2/auth/accesstoken` with the key and secret as Basic authentication, a token good for about 20 minutes. Bibliographic search is `GET /published-data/search/biblio?q=<CQL>`, `ta` being title or abstract in English, range in `X-OPS-Range`. Claims and description are `/published-data/publication/epodoc/<number>/claims` and `/description`. Full text covers EP, WO and a list of European national offices, not the US. Free up to a weekly data allowance; about 20 searches a minute when the service is not busy. Without credentials the sign-in answers 401 and a search 403. |
-| PQAI | API usage guide at `api.projectpq.ai/docs`; the API and API pricing pages on projectpq.ai; PQAI's open-source server (`github.com/pqaidevteam/pqai`, `core/api.py`, `core/documents.py`, `core/results.py`), read 2026-11-11 | Search is `GET /search/102/` with `q`, `n`, `type=patent` and `token`; the answer is `results`, each with `id`, `type`, `title`, `abstract`, `publication_date`, `filing_date`, `priority_date`, `owner`, `inventors`, `www_link`, `score`. The guide says the data is US patents only for now. API access comes with a paid plan; the pricing page lists commercial use on its highest plan only. Without a token, search and patent data answer 401. The fields of each result come from the open-source server, not from the guide. |
-| Paper and code search | Live requests, 2026-11-10 | The arXiv API and GitHub repository search answer without a key. OpenAlex refused anonymous search as rate-limited. |
-| Patent full text | Live requests, 2026-11-10 | A Google Patents page carries abstract, claims, description, citations in both directions and a "similar documents" list. Undocumented, like the search endpoint. |
-| Trademark basis and specimens | USPTO filing basis page; USPTO specimens page | Use in commerce needs dates of first use and a specimen per class; an intent-to-use application registers only after an allegation of use. A specimen is a real example of use; mock-ups and draft pages are refused; a webpage specimen carries its URL and access date. |
+```bash
+git clone https://github.com/ckaico/patty && cd patty
+bun install
+bun test
+bun run build        # rebuilds plugin/dist, which is committed
+claude --plugin-dir ./plugin
+```
 
-### Other patent and trademark MCP servers, surveyed 2026-11-10
-
-None was run with an account. What is said here comes from their own listings, plus one unauthenticated request to each endpoint.
-
-| Server | What it offers | Access |
-|---|---|---|
-| GleanMark | USPTO trademark register search, similar-mark and clearance tools | Name search open without sign-in; the rest needs an account. Patty uses the open search. |
-| Clarivate CompuMark, Haloo | Trademark knockout and clearance | Sign-in required. Not tested. |
-| Clerq, Patlytics, Solve Intelligence, IP Author | Similar-patent search, non-patent literature, patentability triage, claim charts | Sign-in required. Built for law firms and in-house teams; no published individual price found. Not tested. |
-| PQAI (projectpq.ai) | Semantic patent search API | Paid plan required for API access. Patty can now use it with your own token. Not tested with one. |
-| `patents-mcp-server` (open source, MIT) | USPTO data portal, EPO, and full-text search through Google BigQuery | Needs your own USPTO key, EPO key and Google Cloud project. Its README puts one broad full-text query at 200 to 300 GB against a 1 TB monthly free tier. Not tested. |
-
-None of these reads a codebase, and none ties its conclusions to quotes that are checked.
-
-### Not checked
-
-- Patent Center and Trademark Center themselves. Both need a signed-in, identity-verified account. The steps follow the published guide, not the live screens.
-- Whether Patent Center accepts these PDFs. They have embedded fonts and a 1.6 header and were rendered and read back locally, but none was uploaded, and no PDF/A validator was run.
-- The USPTO Open Data Portal, EPO OPS and PQAI with a real key. Each was built from its published documentation and tested against responses shaped like it; see Limits.
-- The USPTO TSDR API. From USPTO pages it looks up a mark's status by serial number with a key; it is not a name search. Not tested.
-- Micro and small entity rules. The documents link to them and leave the certification to the filer.
-- The class numbers and identification wording suggested in `TM_FIELDS.md`. They are starting points to look up in the Trademark ID Manual.
-- "Revised Inventorship Guidance for AI-Assisted Inventions", 90 FR 54636, 28 November 2025. It exists and replaces the February 2024 guidance; only its abstract was read. It bears on who is named as an inventor, which this tool leaves to the human.
-- Anything outside the United States.
+The sources behind the rules, and other patent tools surveyed, are in [docs/SOURCES.md](docs/SOURCES.md).
 
 ## Tested
 
+- 2026-12-26, version 0.7.0: a full run on [Backtalk](https://github.com/ckaico/backtalk), driven from the skill by a Claude model that had not seen Patty's source or README. It finished with an 8-page specification, 4 drawing sheets and 4 mechanisms charted against 6 references. The machine could reach GitHub but not Google Patents or arXiv, so no patent or paper comparison was tested in that run. The bundle was started on Node with no Bun and no `node_modules` present.
 - `patty_sources` with `test: true`, live, no keys set: the direct patent pages, arXiv, GitHub and GleanMark each answered; SerpApi, the USPTO Open Data Portal, EPO OPS and PQAI reported no key.
 - With made-up keys for the USPTO, EPO and PQAI (2026-11-11), live: a search reported each of the three as refused on its own line (HTTP 403, 401 and 401), an EP fetch, refused by OPS, went on to Google Patents and reported both failures, `patty_sources` reported each test as failed, and no key appeared in any output. That exercises the error paths only; no real key has been used.
 - `bun test`: 54 tests on a small sample cache repository, no network. They cover the repo map, each figure type, every failure the check is meant to catch, the prior art chart rules (a quote not in the reference, a reference never fetched, a knockout reported as anything else), the build refusing a failing packet, the PDF header and fonts, the order of the last filing steps, date arithmetic, and the offline paths of the two searches. The claim chart tests cover a paraphrased element, an uncharted independent claim, a bad code citation, a result that contradicts its rows, and a report that never says "clear".

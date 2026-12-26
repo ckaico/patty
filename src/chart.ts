@@ -14,7 +14,7 @@ export type Mechanism = {
   result?: { kind: "knocked" | "closest" | "nothing" | "unknown"; ref?: string; letters: string[]; raw: string; lineNo: number };
   protect?: { call: string; reason: string; lineNo: number };
 };
-export type ChartOutcome = { name: string; verdict: string; ref?: string; refTitle?: string; refDate?: string; protect?: string };
+export type ChartOutcome = { name: string; verdict: string; ref?: string; refTitle?: string; refDate?: string; refPart?: string; protect?: string };
 export type ChartCheck = { present: boolean; errors: string[]; warnings: string[]; outcomes: ChartOutcome[]; mechanisms: number; references: number; quotes: number };
 
 export const CHART_FILE = "PRIOR_ART_CHART.md";
@@ -117,7 +117,8 @@ export function checkChart(packet: string, evidenceIds: string[], searchFoundSom
     const res = m.result;
     const meta = (slug?: string) => {
       const s = slug ? readReference(packet, slug) : null;
-      return { ref: slug, refTitle: s?.title, refDate: s?.date };
+      const refPart = !s ? undefined : /Only the README is stored/.test(s.body) ? "only its README was read, not its code" : /Only the abstract is stored/.test(s.body) ? "only its abstract was read" : undefined;
+      return { ref: slug, refTitle: s?.title, refDate: s?.date, refPart };
     };
     if (!res) r.errors.push(`${where}: no "Result:" line. Write "Result: knocked out by <reference>", "Result: closest <reference>; differs in B, C" or "Result: nothing close found".`);
     else if (res.kind === "unknown") r.errors.push(`${CHART_FILE} line ${res.lineNo}: "Result: ${res.raw}" is not one of the three forms: "knocked out by <reference>", "closest <reference>; differs in B, C", "nothing close found".`);

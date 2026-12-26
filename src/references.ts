@@ -15,7 +15,7 @@ const BODY_END = "\n## Related documents";
 
 export type Related = { id: string; title: string; date?: string };
 export type Reference = {
-  slug: string; kind: "patent" | "paper" | "code" | "page"; title: string; source: string;
+  slug: string; kind: "patent" | "paper" | "code" | "page" | "file"; title: string; source: string;
   date?: string; dateLabel?: string; body: string; cites?: Related[]; citedBy?: Related[]; similar?: Related[];
   status?: string; expiration?: string; owner?: string; independent?: number[]; family?: string[]; via?: string;
   // Where the Status value came from; Google Patents unless said otherwise.
@@ -58,14 +58,20 @@ export function pace(url: string, gap?: number): Promise<void> {
   return turn;
 }
 
-async function get(url: string, accept = "text/html,*/*", ms = 25000): Promise<string> {
+const get = async (url: string, accept?: string, ms?: number): Promise<string> => (await getTyped(url, accept, ms)).text;
+async function getTyped(url: string, accept = "text/html,*/*", ms = 25000): Promise<{ text: string; type: string }> {
   if (process.env.PATTY_OFFLINE === "1") throw new Error("PATTY_OFFLINE=1 is set");
   // A busy or rate-limiting server gets two more tries, a little later each time.
   for (let attempt = 0; ; attempt++) {
     await pace(url);
     const headers = new URL(url).hostname === "api.github.com" ? githubHeaders(accept) : { "User-Agent": UA, Accept: accept };
     const r = await fetch(url, { signal: AbortSignal.timeout(ms), redirect: "follow", headers });
-    if (r.ok) return r.text();
+    if (r.ok) return { text: await r.text(), type: r.headers.get("content-type") ?? "" };
+    if (r.status === 403 && new URL(url).hostname === "api.github.com") {
+      const reset = Number(r.headers.get("x-ratelimit-reset")) * 1000;
+      const mins = r.headers.get("x-ratelimit-remaining") === "0" && reset > Date.now() ? ` The limit resets in about ${Math.ceil((reset - Date.now()) / 60000)} min.` : "";
+      throw new Error(`GitHub answered HTTP 403, which usually means its hourly limit for requests without a token.${mins} Fetch this one again later, or add a token (patty_sources says how). It has not been read`);
+    }
     if (![429, 502, 503].includes(r.status) || attempt >= 2) throw new Error(`HTTP ${r.status}${r.status === 429 || r.status === 503 ? " (the source is busy or rate-limiting; try this one again in a minute)" : ""}`);
     await new Promise((res) => setTimeout(res, 6000 * (attempt + 1)));
   }
@@ -504,14 +510,21 @@ async function fetchGithub(owner: string, repo: string): Promise<Reference> {
   return { slug: `github-${owner}-${repo}`.replace(/[^\w.-]/g, "-").slice(0, 70), kind: "code", title: `${meta.full_name}: ${meta.description ?? ""}`.trim(), source: meta.html_url, date: String(meta.created_at ?? "").slice(0, 10), dateLabel: "repository created", body: `## Description\n${meta.description ?? ""}\n\n## README\n${readme.slice(0, 200000)}\n\nOnly the README is stored, not the code.` };
 }
 
+// A file served as text (source code, Markdown) is stored as it is. Only HTML goes through the tag
+// stripper: run on code, that would delete everything between a "<" and a later ">".
+export const isHtml = (type: string, body: string) => (/html|xml/i.test(type) ? true : /^\s*text\/|json|javascript|x-sh|x-python/i.test(type) ? false : /^\s*<(?:!doctype|html|\?xml)/i.test(body));
+
 async function fetchPage(url: string): Promise<Reference> {
   const u = new URL(url);
-  const html = await get(url);
-  const title = htmlToText(html.match(/<title[^>]*>([\s\S]*?)<\/title>/i)?.[1] ?? "") || u.hostname;
-  const text = htmlToText(html);
-  if (text.length < 200) throw new Error("the page had almost no text (it may need a browser to render)");
-  const slug = (u.hostname.replace(/^www\./, "") + u.pathname).replace(/[^\w.]+/g, "-").replace(/^-|-$/g, "").slice(0, 70);
-  return { slug, kind: "page", title, source: url, body: `## Page text\n${text.slice(0, 400000)}` };
+  const { text: raw, type } = await getTyped(url);
+  const html = isHtml(type, raw);
+  const path = decodeURIComponent(u.pathname).replace(/^\//, "");
+  const title = (html && htmlToText(raw.match(/<title[^>]*>([\s\S]*?)<\/title>/i)?.[1] ?? "")) || (html ? u.hostname : path || u.hostname);
+  const text = html ? htmlToText(raw) : raw.replace(/\r\n/g, "\n").trim();
+  if (text.length < 200) throw new Error(html ? "the page had almost no text (it may need a browser to render)" : "the file has almost no text");
+  const host = u.hostname.replace(/^www\./, "").replace(/^raw\.githubusercontent\.com$/, "github");
+  const slug = `${host}-${u.pathname}`.replace(/[^\w.]+/g, "-").replace(/^-|-$/g, "").slice(0, 70);
+  return { slug, kind: html ? "page" : "file", title, source: url, body: `## ${html ? "Page text" : "File contents"}\n${text.slice(0, 400000)}` };
 }
 
 export async function fetchReference(idOrUrl: string): Promise<Reference> {

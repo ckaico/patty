@@ -85,6 +85,7 @@ export function specBlocks(md: string): Block[] {
   const first = lines.findIndex((l) => /^#\s/.test(l));
   const blocks: Block[] = [];
   let para: string[] = [];
+  let lastNumber = 0;
   const flush = () => {
     if (para.length) blocks.push({ kind: "p", runs: inline(para.join(" ")) });
     para = [];
@@ -95,12 +96,22 @@ export function specBlocks(md: string): Block[] {
     const li = line.match(/^\s*[-*]\s+(.*)$/);
     if (h) {
       flush();
+      lastNumber = 0;
       blocks.push({ kind: `h${h[1].length}` as "h1", runs: [{ text: h[2].replace(/[*`]/g, ""), style: "b" }] });
     } else if (li) {
       flush();
       blocks.push({ kind: "li", runs: inline(li[1]) });
     } else if (!line.trim()) flush();
-    else para.push(line.trim());
+    else {
+      // Claims and numbered lists written on consecutive lines stay separate paragraphs. Only the
+      // next number in sequence counts, so a wrapped sentence that happens to start "7." does not.
+      const n = Number(line.match(/^\s*(\d{1,3})[.)]\s+\S/)?.[1] ?? 0);
+      if (n && (n === 1 || n === lastNumber + 1)) {
+        flush();
+        lastNumber = n;
+      }
+      para.push(line.trim());
+    }
   }
   flush();
   return blocks;

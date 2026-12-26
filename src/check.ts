@@ -3,7 +3,7 @@ import { join, resolve, sep } from "node:path";
 import { figureFiles, numeralsOf, parseSvg } from "./figures.ts";
 import { now, readStatus, repoOf, writeStatus } from "./packet.ts";
 import { checkChart, CHART_FILE, type ChartOutcome } from "./chart.ts";
-import { readSearchLog } from "./priorart.ts";
+import { readSearchLog, searchCoverage } from "./priorart.ts";
 import { checkClaimChart, CLAIM_CHART_FILE, type ClaimChartCheck, type ClaimOutcome, type PatentSummary } from "./claimchart.ts";
 
 export type CheckResult = {
@@ -379,14 +379,16 @@ export function check(packetPath: string, record = true): CheckResult {
 
   const passed = errors.length === 0;
   const R: string[] = [];
-  R.push(passed ? "patty_check: PASS" : `patty_check: FAIL (${errors.length} error${errors.length === 1 ? "" : "s"})`);
+  R.push(passed ? "patty_check: PASS (citations, quotes and numerals match their sources; this is not a verdict on the invention)" : `patty_check: FAIL (${errors.length} error${errors.length === 1 ? "" : "s"})`);
   R.push(`Packet: ${packet}`, `Repo the citations were checked against: ${repo}`);
   if (specText) R.push(`Specification: ${specText.split(/\s+/).filter(Boolean).length} words, ${spec.sections.length} numbered sections.`);
   if (evText) R.push(`Evidence: ${entries.length} entries, ${entries.reduce((a, e) => a + e.citations.length, 0)} citations opened and compared with the files.`);
   R.push(`Figures: ${figs.length}${figs.length ? " (" + figs.map((f) => `FIG. ${f.number}`).join(", ") + ")" : ""}.`);
+  const coverage = searchCoverage(log);
+  if (specText) R.push(...coverage.lines.map((l) => l.replace(/\*\*/g, "")));
   if (chart.present) {
     R.push(`Prior art chart: ${chart.mechanisms} mechanism${chart.mechanisms === 1 ? "" : "s"} compared with ${chart.references} reference${chart.references === 1 ? "" : "s"}; ${chart.quotes} quote${chart.quotes === 1 ? "" : "s"} found in the stored reference text.`);
-    for (const o of chart.outcomes) R.push(`  - ${o.name}: ${o.verdict}${o.ref ? ` [${o.ref}${o.refDate ? `, ${o.refDate}` : ""}]` : ""}${o.protect ? `\n      worth protecting? ${o.protect}` : ""}`);
+    for (const o of chart.outcomes) R.push(`  - ${o.name}: ${o.verdict}${o.ref ? ` [${o.ref}${o.refDate ? `, ${o.refDate}` : ""}${o.refPart ? `; ${o.refPart}` : ""}]` : ""}${o.protect ? `\n      worth protecting? ${o.protect}` : ""}`);
   } else R.push(`Prior art chart: none.`);
   if (cc.present) R.push(`Claim chart: ${cc.outcomes.length} claim${cc.outcomes.length === 1 ? "" : "s"} of ${cc.patents.length} patent${cc.patents.length === 1 ? "" : "s"} charted against the code.`, ...claimLines(cc));
   if (errors.length) R.push("", "Errors (each one blocks patty_build):", ...errors.map((e) => `- ${e}`));

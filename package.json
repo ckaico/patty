@@ -5,12 +5,10 @@
   "type": "module",
   "private": true,
   "bin": {
-    "patty-mcp": "dist/patty.js"
+    "patty-mcp": "plugin/dist/patty.js"
   },
   "files": [
-    "dist",
-    "skills",
-    ".claude-plugin",
+    "plugin",
     "LICENSE",
     "NOTICE",
     "README.md"
@@ -19,7 +17,7 @@
     "node": ">=20"
   },
   "scripts": {
-    "start": "node dist/patty.js",
+    "start": "node plugin/dist/patty.js",
     "dev": "bun src/index.ts",
     "build": "bun scripts/build.ts",
     "test": "bun test",

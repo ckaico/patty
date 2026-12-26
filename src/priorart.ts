@@ -306,6 +306,24 @@ export function readSearchLog(packet: string): QueryResult[] {
   }
 }
 
+// What the searches behind a packet did and did not cover, in one sentence each. The first thing a
+// reader needs: a chart without a patent search says nothing about patents.
+export function searchCoverage(log: QueryResult[]): { patentsSearched: boolean; lines: string[] } {
+  if (!log.length) return { patentsSearched: false, lines: ["**No prior art search was run.** Nothing in this packet says whether any of it is new."] };
+  const n = log.length;
+  const ok = log.filter((q) => !q.error).length;
+  const lines = [
+    ok === 0
+      ? `**No patents were searched.** Patent search was unavailable for all ${n} quer${n === 1 ? "y" : "ies"} (${log[n - 1].error}). Nothing in this packet says whether a patent already covers any of it. Search again before you file.`
+      : ok < n
+        ? `**Patent search ran for ${ok} of ${n} queries.** The other ${n - ok} failed, so patents on those points were not looked for.`
+        : `Patents were searched with ${n} quer${n === 1 ? "y" : "ies"}. It is a keyword search, not a patentability search.`,
+  ];
+  const papers = log.filter((q) => !q.papersError).length, code = log.filter((q) => !q.codeError).length;
+  lines.push(`Papers (arXiv): searched for ${papers} of ${n}. Repositories (GitHub): searched for ${code} of ${n}.`);
+  return { patentsSearched: ok > 0, lines };
+}
+
 function writePriorArt(packet: string, log: QueryResult[]) {
   const path = join(packet, "PRIOR_ART.md");
   // Notes written under "## Notes" survive a new search.

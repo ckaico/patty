@@ -1,5 +1,5 @@
-// Bundles the server and its dependencies into dist/patty.js, which runs on plain Node, and
-// copies the fonts and licences it needs next to it. dist/ is committed so an install from
+// Bundles the server and its dependencies into plugin/dist/patty.js, which runs on plain Node, and
+// copies the fonts and licences it needs next to it. plugin/dist is committed so an install from
 // GitHub needs no build step, no Bun and no node_modules.
 import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -7,7 +7,7 @@ import { createRequire } from "node:module";
 import { FONT_FILES } from "../src/pdf.ts";
 
 const root = join(import.meta.dir, "..");
-const dist = join(root, "dist");
+const dist = join(root, "plugin", "dist");
 rmSync(dist, { recursive: true, force: true });
 mkdirSync(join(dist, "fonts"), { recursive: true });
 
@@ -37,4 +37,4 @@ const notices = [...new Set(used)].map((n) => {
   return `## ${n} ${pkg.version ?? ""} (${pkg.license ?? "see text"})\n\n${files.map((f) => readFileSync(join(dir, f), "utf8").trim()).join("\n\n") || "No licence file in the package."}\n`;
 });
 writeFileSync(join(dist, "THIRD_PARTY_LICENSES.md"), `# Third-party code and fonts in this folder\n\n${notices.join("\n")}`);
-console.log(`dist/patty.js ${(code.length / 1024).toFixed(0)} KB, ${used.length} packages, fonts: ${FONT_FILES.length}`);
+console.log(`plugin/dist/patty.js ${(code.length / 1024).toFixed(0)} KB, ${used.length} packages, fonts: ${FONT_FILES.length}`);

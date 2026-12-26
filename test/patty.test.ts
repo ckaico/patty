@@ -5,7 +5,11 @@ import { join } from "node:path";
 import { start } from "../src/start.ts";
 import { parseSvg, renderFigure, writeFigures, numeralsOf } from "../src/figures.ts";
 import { check } from "../src/check.ts";
-import { build, plusOneYear } from "../src/build.ts";
+import { build, cautiousDisclosure, plusOneYear } from "../src/build.ts";
+import { specBlocks } from "../src/pdf.ts";
+import { isHtml } from "../src/references.ts";
+import { searchCoverage } from "../src/priorart.ts";
+import { VERSION } from "../src/packet.ts";
 import { cleanRemote } from "../src/repomap.ts";
 
 // A made-up repository: a small cache with expiry. Nothing here describes a real invention.
@@ -782,5 +786,37 @@ describe("patty_prior_art and patty_tm_check without a network", () => {
     const k = readFileSync(join(packet, "TM_KNOCKOUT.md"), "utf8");
     expect(k).toContain("The USPTO register was not searched");
     expect(readFileSync(join(packet, "TM_FIELDS.md"), "utf8")).toContain("Class 42");
+  });
+});
+
+describe("what a full run on a real repo got wrong (0.7.0)", () => {
+  test("claims on consecutive lines stay separate paragraphs; wrapped prose does not split", () => {
+    const b = specBlocks("# T\n## Example Claims\n1. A method comprising\n   storing a record.\n2. The method of claim 1.\n3. The method of claim 2.\n## Field\nIt takes about\n7. seconds.");
+    const p = b.filter((x) => x.kind === "p").map((x) => x.runs.map((r) => r.text).join(""));
+    expect(p).toEqual(["1. A method comprising storing a record.", "2. The method of claim 1.", "3. The method of claim 2.", "It takes about 7. seconds."]);
+  });
+  test("source code served as text is not run through the HTML stripper", () => {
+    expect(isHtml("text/plain; charset=utf-8", "if a < b:\n  x\nif c > d:")).toBe(false);
+    expect(isHtml("text/html", "x")).toBe(true);
+    expect(isHtml("", "<!doctype html><p>")).toBe(true);
+    expect(isHtml("application/octet-stream", "a < b")).toBe(false);
+  });
+  test("a packet with no patent search says so first", () => {
+    const q = { query: "q", at: "", hits: [], papers: [], code: [] };
+    const none = searchCoverage([{ ...q, error: "HTTP 503" }, { ...q, error: "HTTP 503" }]);
+    expect(none.patentsSearched).toBe(false);
+    expect(none.lines[0]).toContain("No patents were searched");
+    expect(searchCoverage([q, { ...q, error: "x" }]).lines[0]).toContain("1 of 2");
+    expect(searchCoverage([]).lines[0]).toContain("No prior art search was run");
+  });
+  test("the cautious grace date needs a public remote", () => {
+    const first = "- Commits: 6. First commit: 2026-11-12T00:22:17-06:00. Last commit: 2026-12-25T13:42:21-06:00.";
+    expect(cautiousDisclosure([first, "- Remote origin: https://github.com/a/b · PUBLIC: an anonymous request can read it"])).toBe("2026-11-12");
+    expect(cautiousDisclosure([first, "- Remote origin: https://github.com/a/b · private"])).toBeNull();
+  });
+  test("the versions agree", () => {
+    const at = (p: string) => JSON.parse(readFileSync(join(import.meta.dir, "..", p), "utf8")).version;
+    expect(at("package.json")).toBe(VERSION);
+    expect(at("plugin/.claude-plugin/plugin.json")).toBe(VERSION);
   });
 });

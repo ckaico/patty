@@ -79436,13 +79436,18 @@ Pass packet_path (the packet folder reported at the top of this message) to ever
    tell the human what it shows. Never ask for a key in chat.
    If a mechanism is knocked out, do not lead with it. Build the specification around
    what the closest references lack, and say what that difference is.
-   If the search was unavailable, say so to the human and carry on without a chart.
+   If every search was unavailable, say so to the human and carry on without a chart. If only
+   some worked (say GitHub but not patents), chart what you could fetch, and tell the human
+   first that patents were not searched.
+   A stored repository is only its README, and a stored paper only its abstract. Before a
+   "no" that matters, fetch the source file or page that would show it.
 4. Write patty-packet/SPECIFICATION.md (format below).
 5. Call patty_figures with one figure per drawing.
 6. Call patty_check. Fix every error it reports and call it again until it passes.
 7. Call patty_build. Pass what the human has told you (inventors, first public
    disclosure). Do not invent any of it; leave out what you do not know.
-8. Tell the human what is in the packet, the result for each mechanism in the prior art
+8. Tell the human first whether it looks worth filing and what was not searched
+   (SUMMARY.md has both), then what is in the packet, the result for each mechanism in the prior art
    chart (knocked out, closest reference and difference, or nothing close found), what
    you could not verify, and that FILING_STEPS.md is theirs to follow. Stop there.
 
@@ -79545,6 +79550,7 @@ Use these second-level headings, in this order:
 - No limiting language: "the invention is", "the present invention", "must", "essential",
   "critical", "always". Use "in some embodiments", "may", "for example".
 - Keep the abstract to 150 words or fewer.
+- Number the claims "1. ", "2. ", one paragraph each, with a blank line between them.
 
 ## Figures (patty_figures)
 One JSON object per figure. All figures are black on white, one figure per file.
@@ -82242,7 +82248,8 @@ function pace(url, gap) {
   queue.set(host, turn.then(() => new Promise((res) => setTimeout(res, wait))));
   return turn;
 }
-async function get(url, accept = "text/html,*/*", ms = 25000) {
+var get = async (url, accept, ms) => (await getTyped(url, accept, ms)).text;
+async function getTyped(url, accept = "text/html,*/*", ms = 25000) {
   if (process.env.PATTY_OFFLINE === "1")
     throw new Error("PATTY_OFFLINE=1 is set");
   for (let attempt = 0;; attempt++) {
@@ -82250,7 +82257,12 @@ async function get(url, accept = "text/html,*/*", ms = 25000) {
     const headers = new URL(url).hostname === "api.github.com" ? githubHeaders(accept) : { "User-Agent": UA, Accept: accept };
     const r = await fetch(url, { signal: AbortSignal.timeout(ms), redirect: "follow", headers });
     if (r.ok)
-      return r.text();
+      return { text: await r.text(), type: r.headers.get("content-type") ?? "" };
+    if (r.status === 403 && new URL(url).hostname === "api.github.com") {
+      const reset = Number(r.headers.get("x-ratelimit-reset")) * 1000;
+      const mins = r.headers.get("x-ratelimit-remaining") === "0" && reset > Date.now() ? ` The limit resets in about ${Math.ceil((reset - Date.now()) / 60000)} min.` : "";
+      throw new Error(`GitHub answered HTTP 403, which usually means its hourly limit for requests without a token.${mins} Fetch this one again later, or add a token (patty_sources says how). It has not been read`);
+    }
     if (![429, 502, 503].includes(r.status) || attempt >= 2)
       throw new Error(`HTTP ${r.status}${r.status === 429 || r.status === 503 ? " (the source is busy or rate-limiting; try this one again in a minute)" : ""}`);
     await new Promise((res) => setTimeout(res, 6000 * (attempt + 1)));
@@ -82725,15 +82737,20 @@ ${readme.slice(0, 200000)}
 
 Only the README is stored, not the code.` };
 }
+var isHtml = (type, body) => /html|xml/i.test(type) ? true : /^\s*text\/|json|javascript|x-sh|x-python/i.test(type) ? false : /^\s*<(?:!doctype|html|\?xml)/i.test(body);
 async function fetchPage(url) {
   const u = new URL(url);
-  const html = await get(url);
-  const title = htmlToText(html.match(/<title[^>]*>([\s\S]*?)<\/title>/i)?.[1] ?? "") || u.hostname;
-  const text = htmlToText(html);
+  const { text: raw, type } = await getTyped(url);
+  const html = isHtml(type, raw);
+  const path = decodeURIComponent(u.pathname).replace(/^\//, "");
+  const title = html && htmlToText(raw.match(/<title[^>]*>([\s\S]*?)<\/title>/i)?.[1] ?? "") || (html ? u.hostname : path || u.hostname);
+  const text = html ? htmlToText(raw) : raw.replace(/\r\n/g, `
+`).trim();
   if (text.length < 200)
-    throw new Error("the page had almost no text (it may need a browser to render)");
-  const slug = (u.hostname.replace(/^www\./, "") + u.pathname).replace(/[^\w.]+/g, "-").replace(/^-|-$/g, "").slice(0, 70);
-  return { slug, kind: "page", title, source: url, body: `## Page text
+    throw new Error(html ? "the page had almost no text (it may need a browser to render)" : "the file has almost no text");
+  const host = u.hostname.replace(/^www\./, "").replace(/^raw\.githubusercontent\.com$/, "github");
+  const slug = `${host}-${u.pathname}`.replace(/[^\w.]+/g, "-").replace(/^-|-$/g, "").slice(0, 70);
+  return { slug, kind: html ? "page" : "file", title, source: url, body: `## ${html ? "Page text" : "File contents"}
 ${text.slice(0, 400000)}` };
 }
 async function fetchReference(idOrUrl) {
@@ -83691,7 +83708,8 @@ function checkChart(packet, evidenceIds, searchFoundSomething, searchRan) {
     const res = m.result;
     const meta = (slug) => {
       const s = slug ? readReference(packet, slug) : null;
-      return { ref: slug, refTitle: s?.title, refDate: s?.date };
+      const refPart = !s ? undefined : /Only the README is stored/.test(s.body) ? "only its README was read, not its code" : /Only the abstract is stored/.test(s.body) ? "only its abstract was read" : undefined;
+      return { ref: slug, refTitle: s?.title, refDate: s?.date, refPart };
     };
     if (!res)
       r.errors.push(`${where}: no "Result:" line. Write "Result: knocked out by <reference>", "Result: closest <reference>; differs in B, C" or "Result: nothing close found".`);
@@ -84033,6 +84051,18 @@ function readSearchLog(packet) {
   } catch {
     return [];
   }
+}
+function searchCoverage(log) {
+  if (!log.length)
+    return { patentsSearched: false, lines: ["**No prior art search was run.** Nothing in this packet says whether any of it is new."] };
+  const n = log.length;
+  const ok = log.filter((q) => !q.error).length;
+  const lines = [
+    ok === 0 ? `**No patents were searched.** Patent search was unavailable for all ${n} quer${n === 1 ? "y" : "ies"} (${log[n - 1].error}). Nothing in this packet says whether a patent already covers any of it. Search again before you file.` : ok < n ? `**Patent search ran for ${ok} of ${n} queries.** The other ${n - ok} failed, so patents on those points were not looked for.` : `Patents were searched with ${n} quer${n === 1 ? "y" : "ies"}. It is a keyword search, not a patentability search.`
+  ];
+  const papers = log.filter((q) => !q.papersError).length, code = log.filter((q) => !q.codeError).length;
+  lines.push(`Papers (arXiv): searched for ${papers} of ${n}. Repositories (GitHub): searched for ${code} of ${n}.`);
+  return { patentsSearched: ok > 0, lines };
 }
 function writePriorArt(packet, log) {
   const path = join8(packet, "PRIOR_ART.md");
@@ -84702,17 +84732,20 @@ function check(packetPath, record = true) {
   }
   const passed = errors.length === 0;
   const R = [];
-  R.push(passed ? "patty_check: PASS" : `patty_check: FAIL (${errors.length} error${errors.length === 1 ? "" : "s"})`);
+  R.push(passed ? "patty_check: PASS (citations, quotes and numerals match their sources; this is not a verdict on the invention)" : `patty_check: FAIL (${errors.length} error${errors.length === 1 ? "" : "s"})`);
   R.push(`Packet: ${packet}`, `Repo the citations were checked against: ${repo}`);
   if (specText)
     R.push(`Specification: ${specText.split(/\s+/).filter(Boolean).length} words, ${spec.sections.length} numbered sections.`);
   if (evText)
     R.push(`Evidence: ${entries.length} entries, ${entries.reduce((a, e) => a + e.citations.length, 0)} citations opened and compared with the files.`);
   R.push(`Figures: ${figs.length}${figs.length ? " (" + figs.map((f) => `FIG. ${f.number}`).join(", ") + ")" : ""}.`);
+  const coverage = searchCoverage(log);
+  if (specText)
+    R.push(...coverage.lines.map((l) => l.replace(/\*\*/g, "")));
   if (chart.present) {
     R.push(`Prior art chart: ${chart.mechanisms} mechanism${chart.mechanisms === 1 ? "" : "s"} compared with ${chart.references} reference${chart.references === 1 ? "" : "s"}; ${chart.quotes} quote${chart.quotes === 1 ? "" : "s"} found in the stored reference text.`);
     for (const o of chart.outcomes)
-      R.push(`  - ${o.name}: ${o.verdict}${o.ref ? ` [${o.ref}${o.refDate ? `, ${o.refDate}` : ""}]` : ""}${o.protect ? `
+      R.push(`  - ${o.name}: ${o.verdict}${o.ref ? ` [${o.ref}${o.refDate ? `, ${o.refDate}` : ""}${o.refPart ? `; ${o.refPart}` : ""}]` : ""}${o.protect ? `
       worth protecting? ${o.protect}` : ""}`);
   } else
     R.push(`Prior art chart: none.`);
@@ -84814,6 +84847,7 @@ function specBlocks(md) {
   const first = lines.findIndex((l) => /^#\s/.test(l));
   const blocks = [];
   let para = [];
+  let lastNumber = 0;
   const flush = () => {
     if (para.length)
       blocks.push({ kind: "p", runs: inline(para.join(" ")) });
@@ -84825,14 +84859,21 @@ function specBlocks(md) {
     const li = line.match(/^\s*[-*]\s+(.*)$/);
     if (h) {
       flush();
+      lastNumber = 0;
       blocks.push({ kind: `h${h[1].length}`, runs: [{ text: h[2].replace(/[*`]/g, ""), style: "b" }] });
     } else if (li) {
       flush();
       blocks.push({ kind: "li", runs: inline(li[1]) });
     } else if (!line.trim())
       flush();
-    else
+    else {
+      const n = Number(line.match(/^\s*(\d{1,3})[.)]\s+\S/)?.[1] ?? 0);
+      if (n && (n === 1 || n === lastNumber + 1)) {
+        flush();
+        lastNumber = n;
+      }
       para.push(line.trim());
+    }
   }
   flush();
   return blocks;
@@ -85015,6 +85056,7 @@ var LINKS = {
   sb15a: "https://www.uspto.gov/sites/default/files/documents/sb0015a.pdf",
   micro: "https://www.uspto.gov/patents/laws/micro-entity-status",
   provisional: "https://www.uspto.gov/patents/basics/apply/provisional-application",
+  restoration: "https://www.uspto.gov/patents/apply/petitions/restoration-benefit-provisional-application-or-priority-foreign-application",
   pdfGuide: "https://www.uspto.gov/patents/apply/applying-online/efs-web-pdf-guidelines",
   aiGuidance: "https://www.federalregister.gov/documents/2024/04/11/2024-07629/guidance-on-use-of-artificial-intelligence-based-tools-in-practice-before-the-united-states-patent"
 };
@@ -85032,6 +85074,11 @@ function plusOneYear(iso) {
 }
 var weekday = (iso) => ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"][new Date(iso + "T00:00:00Z").getUTCDay()];
 var YOU = "**you enter this**";
+function cautiousDisclosure(evidence) {
+  const isPublic = evidence.some((l) => /^- Remote .*· PUBLIC/.test(l));
+  return isPublic ? evidence.join(`
+`).match(/First commit: (\d{4}-\d{2}-\d{2})/)?.[1] ?? null : null;
+}
 async function build(packetPath, given) {
   const packet = resolve4(packetPath);
   const result = check(packet);
@@ -85096,6 +85143,9 @@ ${result.report}`;
   writeFileSync5(join12(packet, "specification.pdf"), sp.bytes);
   writeFileSync5(join12(packet, "drawings.pdf"), dr.bytes);
   const warnings = [...sp.warnings, ...dr.warnings];
+  const coverage = searchCoverage(readSearchLog(packet));
+  const ev = status?.facts?.repo_evidence ?? [];
+  const early = facts.first_public_disclosure || facts.nothing_public_yet ? null : cautiousDisclosure(ev);
   const inv = facts.inventors ?? [];
   const told = "as told to Patty; confirm";
   const C = [
@@ -85124,7 +85174,8 @@ ${result.report}`;
   C.push(`| Correspondence address (or your USPTO customer number) | ${YOU} | not known to Patty |`, `| Attorney or agent name and registration number | Leave blank unless a registered practitioner is filing for you | fixed |`, `| Docket number | Optional. Any label you choose | optional |`, `| U.S. Government agency with a property interest | ${YOU}: answer "No" only if no federal agency or federal contract funded the work | not known to Patty |`, `| Entity status | ${YOU}: undiscounted, small or micro. You certify this yourself. Micro entity needs form PTO/SB/15A (${LINKS.sb15a}); read the conditions at ${LINKS.micro} | not known to Patty |`, `| Specification: number of pages | ${sp.pages} | counted from specification.pdf |`, `| Drawings: number of sheets | ${dr.sheets} | counted from drawings.pdf |`, "", "Use exactly the same inventor name on every USPTO filing you make. Every person who contributed to the conception of what is described has to be named; a provisional names all of the inventors.", "");
   writeFileSync5(join12(packet, "COVER_SHEET.md"), C.join(`
 `));
-  const D = ["# Docket", "", DISCLAIMER, "", `Written ${today()}. Dates are marked with where they came from. A date Patty was told is not a verified date.`, "", "| Event | Date | Basis |", "|---|---|---|"];
+  const foreign = `Outside the United States there is usually no grace period: a public disclosure made before you file may preclude patenting in foreign countries (USPTO, ${LINKS.provisional}).`;
+  const D = ["# Docket", "", DISCLAIMER, "", `Written ${today()}. Dates are marked with where they came from. A date Patty was told is not a verified date.`, "", `**${foreign}**`, "", "| Event | Date | Basis |", "|---|---|---|"];
   const dis = facts.first_public_disclosure;
   if (dis) {
     const limit = plusOneYear(dis.date);
@@ -85135,20 +85186,19 @@ ${result.report}`;
     D.push(`| US grace-period limit | Not running | No disclosure reported. The first public disclosure, sale or offer for sale starts a one-year clock (35 U.S.C. 102(b)(1)). |`);
   } else {
     D.push(`| First public disclosure | **Unknown. You confirm this.** | Patty was not told. |`);
-    D.push(`| US grace-period limit | One year after the first public disclosure | Not computed, because the disclosure date is unknown (35 U.S.C. 102(b)(1)). |`);
+    D.push(early ? `| US grace-period limit | **Work to ${plusOneYear(early)}** (${weekday(plusOneYear(early))}), or earlier | The repo is public now and its first commit is dated ${early}. If it was public from that day, this is the last day of the one-year grace period (35 U.S.C. 102(b)(1)). If anything was shown, sold or offered before then, the limit is earlier. Confirm the real date. |` : `| US grace-period limit | One year after the first public disclosure | Not computed, because the disclosure date is unknown (35 U.S.C. 102(b)(1)). |`);
   }
   if (facts.filed) {
     const due = plusOneYear(facts.filed.date);
     D.push(`| Provisional filed | ${facts.filed.date}${facts.filed.application_number ? `, application ${facts.filed.application_number}` : ""} | As told to Patty; check it against your USPTO filing receipt |`);
-    D.push(`| Non-provisional due | ${due} (${weekday(due)}) | Computed: twelve months after the filing date above (35 U.S.C. 119(e)). If that day is a Saturday, Sunday or federal holiday the period runs to the next business day. The period cannot be extended. |`);
+    D.push(`| Non-provisional due | ${due} (${weekday(due)}) | Computed: twelve months after the filing date above (35 U.S.C. 119(e)). If that day is a Saturday, Sunday or federal holiday the period runs to the next business day. There is no extension. If the date is missed unintentionally, a petition with a fee can restore the benefit for two more months (37 CFR 1.78(b)); do not plan on it. |`);
   } else {
     D.push(`| Provisional filed | Not filed | |`);
     D.push(`| Non-provisional due | Twelve months after the provisional filing date | Not computed, because nothing has been filed (35 U.S.C. 119(e)). Run patty_build again with the filing date and this line becomes a date. |`);
   }
   D.push("");
-  const ev = status?.facts?.repo_evidence ?? [];
   D.push("## What the repo shows about disclosure", "", "Read by patty_start. None of this is a verified disclosure date.", "", ...ev.length ? ev : ["- Nothing was recorded."], "");
-  D.push("## Things only you know", "", "- Any deploy, public repo, post, video, talk or demo to people who were not under confidence, and its date.", "- Any sale or offer for sale, and its date.", `- Filing outside the US: a public disclosure made before you file, although protected in the United States, may preclude patenting in foreign countries (USPTO, ${LINKS.provisional}).`, "");
+  D.push("## Things only you know", "", "- Any deploy, public repo, post, video, talk or demo to people who were not under confidence, and its date.", "- Any sale or offer for sale, and its date.", "");
   writeFileSync5(join12(packet, "DOCKET.md"), D.join(`
 `));
   const F = [
@@ -85158,13 +85208,15 @@ ${result.report}`;
     "",
     "You do every step below yourself, in your own USPTO account. Patty does not sign, pay or submit, and neither may any other tool or person on your behalf: your USPTO.gov account is yours alone, and a signature has to be typed by the person it names (37 CFR 1.4(d)(2)(i)).",
     "",
+    ...coverage.lines,
+    "",
     "## Before you open the USPTO site",
     "",
     "1. Read SPECIFICATION.md from start to finish. Whatever is not in the text and drawings on the filing date cannot be added later. If something you want protected is missing, have it added and run patty_check and patty_build again.",
     "2. Open EVIDENCE.md and spot-check a few citations against your code. patty_check confirmed each cited line exists; it did not judge whether the description is accurate.",
     ...result.chartPresent ? [
       "3. Read PRIOR_ART_CHART.md, then PRIOR_ART.md. The chart compares each mechanism with the closest references found, element by element; every quote in it was checked against the reference text. What it concluded:",
-      ...result.outcomes.flatMap((o) => [`   - ${o.name}: ${o.verdict}${o.ref ? ` (${o.ref}${o.refTitle ? `, "${o.refTitle}"` : ""}${o.refDate ? `, ${o.refDate}` : ""})` : ""}`, ...o.protect ? [`     Worth protecting? ${o.protect}`] : []]),
+      ...result.outcomes.flatMap((o) => [`   - ${o.name}: ${o.verdict}${o.ref ? ` (${o.ref}${o.refTitle ? `, "${o.refTitle}"` : ""}${o.refDate ? `, ${o.refDate}` : ""}${o.refPart ? `; ${o.refPart}` : ""})` : ""}`, ...o.protect ? [`     Worth protecting? ${o.protect}`] : []]),
       "   Open the closest reference for the mechanism you care most about and read it yourself. This is a keyword search plus a comparison, not a patentability opinion: it cannot see products, documentation or code that are not indexed, and it does not judge obviousness or subject-matter eligibility. A registered patent practitioner can."
     ] : ["3. Read PRIOR_ART.md. No comparison with prior art was made for this packet, so nothing here says whether the mechanisms are new. Run the searches linked in that file before you file."],
     "4. Fix the dates in DOCKET.md. Confirm nothing was public, sold or offered earlier than it says.",
@@ -85185,7 +85237,7 @@ ${result.report}`;
     "## After you file",
     "",
     "- Put the receipts in this folder. Run patty_build again with the filing date, and DOCKET.md will show the date the non-provisional is due.",
-    "- A provisional is not examined and never becomes a patent by itself. A non-provisional application claiming its benefit has to be filed within twelve months, and that period cannot be extended.",
+    "- A provisional is not examined and never becomes a patent by itself. A non-provisional application claiming its benefit has to be filed within twelve months. There is no extension; a petition to restore the benefit exists for two months after that, for unintentional delay only (" + LINKS.restoration + ").",
     '- "Patent pending" may be used for what the provisional describes, during those twelve months.',
     "",
     "## What these steps were checked against",
@@ -85195,11 +85247,42 @@ ${result.report}`;
   ];
   writeFileSync5(join12(packet, "FILING_STEPS.md"), F.join(`
 `));
+  const calls = result.outcomes.map((o) => o.protect?.match(/^(yes|maybe|no)\b/)?.[1] ?? "no");
+  const count = (c) => calls.filter((x) => x === c).length;
+  const verdict = !result.chartPresent ? "Not known. Nothing was compared with prior art." : count("yes") ? `${count("yes")} of ${calls.length} mechanism${calls.length === 1 ? "" : "s"} marked worth protecting${count("maybe") ? `, ${count("maybe")} maybe` : ""}.` : count("maybe") ? `Probably not on what was found: nothing marked yes, ${count("maybe")} of ${calls.length} marked maybe.` : "No, on what was found: nothing here is marked worth protecting.";
+  const headline = result.chartPresent && !coverage.patentsSearched ? `${verdict} No patents were searched, so this rests on less than it should.` : verdict;
+  const S = [
+    `# ${title}`,
+    "",
+    "Read this page first.",
+    "",
+    DISCLAIMER,
+    "",
+    "## Is it worth filing?",
+    "",
+    `**${headline}**`,
+    "",
+    "That is the drafting model's judgment, written down so you can disagree with it. It is not a legal opinion.",
+    "",
+    "## What was searched",
+    "",
+    ...coverage.lines.map((l) => `- ${l}`),
+    ""
+  ];
+  if (result.chartPresent) {
+    S.push("## What is in the code", "");
+    for (const o of result.outcomes) {
+      S.push(`### ${o.name}`, "", `- Compared with prior art: ${o.verdict.replace(/\b[A-Z] \((.*?)\.?\)(?=;|$)/g, "$1")}.`, ...o.ref ? [`- Closest found: ${o.refTitle || o.ref}${o.refDate && o.refDate !== "not known" ? `, ${o.refDate}` : ""}${o.refPart ? ` (${o.refPart})` : ""}.`] : [], ...o.protect ? [`- Worth protecting? ${o.protect}`] : [], "");
+    }
+  }
+  S.push("## The clock", "", dis ? `- First public disclosure, as you gave it: ${dis.date}. Last day to file in the US and rely on the grace year: ${plusOneYear(dis.date)}.` : facts.nothing_public_yet ? "- You said nothing is public yet. The first disclosure, sale or offer starts a one-year US clock." : early ? `- The repo is public and its first commit is dated ${early}. Work to ${plusOneYear(early)} or earlier for the US grace year, and confirm the real date.` : "- The first public disclosure date is not known. You need it: it starts a one-year US clock.", `- ${foreign}`, "", "## What nobody has judged", "", "- Obviousness. The chart compares one reference at a time; an examiner can combine several.", "- Whether the subject matter is eligible at all. Software claims are often refused as abstract ideas (35 U.S.C. 101).", "- Whether the text describes your code correctly. Read SPECIFICATION.md against it.", "", "A registered patent practitioner can judge all three, and this packet is a head start for one.", "", "## If you go ahead", "", "Follow FILING_STEPS.md. You sign, submit and pay in your own USPTO account.", "");
+  writeFileSync5(join12(packet, "SUMMARY.md"), S.join(`
+`));
   if (status) {
     status.facts = { ...status.facts ?? {}, ...facts };
     status.done.build = now();
     status.waiting_on_human = facts.filed ? ["File the non-provisional before the date in DOCKET.md, or let the provisional lapse on purpose."] : [
-      "Read SPECIFICATION.md and approve it.",
+      "Read SUMMARY.md first, then SPECIFICATION.md, and approve it.",
       "Confirm the dates in DOCKET.md.",
       'Complete the fields marked "you enter this" in COVER_SHEET.md.',
       "Follow FILING_STEPS.md: sign, submit and pay in your own USPTO account."
@@ -85211,11 +85294,12 @@ ${result.report}`;
     `Packet: ${packet}`,
     `- specification.pdf: ${sp.pages} pages, fonts embedded, PDF 1.6`,
     `- drawings.pdf: ${dr.sheets} sheets`,
-    "- COVER_SHEET.md, DOCKET.md, FILING_STEPS.md"
+    "- SUMMARY.md (read first), COVER_SHEET.md, DOCKET.md, FILING_STEPS.md",
+    "",
+    `Worth filing? ${headline}`,
+    ...coverage.lines.map((l) => l.replace(/\*\*/g, ""))
   ];
-  if (result.chartPresent)
-    out.push("", "Prior art chart:", ...result.outcomes.map((o) => `- ${o.name}: ${o.verdict}${o.ref ? ` [${o.ref}]` : ""}${o.protect ? ` · worth protecting? ${o.protect}` : ""}`));
-  else
+  if (!result.chartPresent)
     out.push("", "No prior art chart: nothing in this packet says whether the mechanisms are new. Say so to the human.");
   const unknown = [];
   if (!inv.length)
@@ -85226,7 +85310,7 @@ ${result.report}`;
     out.push("", `Not known to Patty, left for the human: ${unknown.join("; ")}. Ask them; do not guess.`);
   if (warnings.length)
     out.push("", "Warnings:", ...warnings.map((w) => `- ${w}`));
-  out.push("", "Next: the human reads the packet and follows FILING_STEPS.md. They sign, submit and pay themselves. Do not do any of that for them.");
+  out.push("", 'Next: give the human the answer to "worth filing?" and what was not searched before anything else. They read SUMMARY.md, then the packet, and follow FILING_STEPS.md: they sign, submit and pay themselves. Do not do any of that for them.');
   return out.join(`
 `);
 }
