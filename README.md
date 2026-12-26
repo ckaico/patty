@@ -258,18 +258,6 @@ A query describes the mechanism being searched for. For an unfiled invention, th
 
 What the host model does with your code is the host's business, not this server's.
 
-## Develop
-
-Needs [bun](https://bun.sh) 1.1 or later.
-
-```bash
-git clone https://github.com/ckaico/patty && cd patty
-bun install
-bun test
-bun run build        # rebuilds plugin/dist, which is committed
-claude --plugin-dir ./plugin
-```
-
 The sources behind the rules, and other patent tools surveyed, are in [docs/SOURCES.md](docs/SOURCES.md).
 
 ## Tested
@@ -277,7 +265,7 @@ The sources behind the rules, and other patent tools surveyed, are in [docs/SOUR
 - 2026-12-26, version 0.7.0: a full run on [Backtalk](https://github.com/ckaico/backtalk), driven from the skill by a Claude model that had not seen Patty's source or README. It finished with an 8-page specification, 4 drawing sheets and 4 mechanisms charted against 6 references. The machine could reach GitHub but not Google Patents or arXiv, so no patent or paper comparison was tested in that run. The bundle was started on Node with no Bun and no `node_modules` present.
 - `patty_sources` with `test: true`, live, no keys set: the direct patent pages, arXiv, GitHub and GleanMark each answered; SerpApi, the USPTO Open Data Portal, EPO OPS and PQAI reported no key.
 - With made-up keys for the USPTO, EPO and PQAI (2026-11-11), live: a search reported each of the three as refused on its own line (HTTP 403, 401 and 401), an EP fetch, refused by OPS, went on to Google Patents and reported both failures, `patty_sources` reported each test as failed, and no key appeared in any output. That exercises the error paths only; no real key has been used.
-- `bun test`: 54 tests on a small sample cache repository, no network. They cover the repo map, each figure type, every failure the check is meant to catch, the prior art chart rules (a quote not in the reference, a reference never fetched, a knockout reported as anything else), the build refusing a failing packet, the PDF header and fonts, the order of the last filing steps, date arithmetic, and the offline paths of the two searches. The claim chart tests cover a paraphrased element, an uncharted independent claim, a bad code citation, a result that contradicts its rows, and a report that never says "clear".
+- `bun test`: 59 tests on a small sample cache repository, no network. They cover the repo map, each figure type, every failure the check is meant to catch, the prior art chart rules (a quote not in the reference, a reference never fetched, a knockout reported as anything else), the build refusing a failing packet, the PDF header and fonts, the order of the last filing steps, date arithmetic, and the offline paths of the two searches. The claim chart tests cover a paraphrased element, an uncharted independent claim, a bad code citation, a result that contradicts its rows, and a report that never says "clear".
 - `bun run typecheck`: strict TypeScript.
 - Figure port: six existing figures (two hand-placed diagrams, four flowcharts) were re-expressed as figure JSON and rendered; each matched the original element for element. One deliberate difference: double-headed arrows now point outward at both ends.
 - The check was run against an existing hand-written provisional draft. It found one placeholder and six reference numerals that were in the figures and never in the text.
@@ -308,8 +296,14 @@ The sources behind the rules, and other patent tools surveyed, are in [docs/SOUR
 
 ## Development
 
+Needs [bun](https://bun.sh) 1.1 or later.
+
 ```bash
+git clone https://github.com/ckaico/patty && cd patty
+bun install
 bun test
+bun run build        # rebuilds plugin/dist, which is committed
+claude --plugin-dir ./plugin
 ```
 
 ```bash
