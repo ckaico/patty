@@ -1,6 +1,7 @@
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import {
   PDFDocument, type PDFFont, type PDFPage, degrees,
   closePath, fillAndStroke, lineTo, moveTo, popGraphicsState, pushGraphicsState,
@@ -14,10 +15,17 @@ import { VERSION } from "./packet.ts";
 const PAGE_W = 612, PAGE_H = 792;
 const CM = 72 / 2.54;
 
-const require_ = createRequire(import.meta.url);
+// Every font a packet can use. scripts/build.ts copies these next to the bundle.
+export const FONT_FILES: [family: string, variant: string][] = [
+  ["tinos", "400Regular"], ["tinos", "700Bold"], ["tinos", "400Regular_Italic"], ["arimo", "400Regular"], ["arimo", "700Bold"],
+];
+const here = dirname(fileURLToPath(import.meta.url));
 function fontBytes(family: string, variant: string): Uint8Array {
-  const dir = dirname(require_.resolve(`@expo-google-fonts/${family}/package.json`));
   const name = family[0].toUpperCase() + family.slice(1);
+  // Installed copy: dist/fonts beside the bundle. Source checkout: the font packages.
+  const bundled = join(here, "fonts", `${name}_${variant}.ttf`);
+  if (existsSync(bundled)) return readFileSync(bundled);
+  const dir = dirname(createRequire(import.meta.url).resolve(`@expo-google-fonts/${family}/package.json`));
   return readFileSync(join(dir, variant, `${name}_${variant}.ttf`));
 }
 

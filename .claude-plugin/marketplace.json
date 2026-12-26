@@ -1,0 +1,11 @@
+{
+  "name": "patty",
+  "owner": { "name": "Christian Kai" },
+  "plugins": [
+    {
+      "name": "patty",
+      "source": "./",
+      "description": "Patent this repo: a US provisional patent packet from your code, with checked prior art, for you to file yourself."
+    }
+  ]
+}

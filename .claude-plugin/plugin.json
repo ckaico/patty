@@ -1,0 +1,13 @@
+{
+  "name": "patty",
+  "version": "0.7.0",
+  "description": "Turns the repo you have open into a US provisional patent packet you file yourself: mechanisms with file:line evidence, prior art with checked quotes, drawings, and filing PDFs. Not a law firm, not legal advice.",
+  "author": { "name": "Christian Kai", "url": "https://github.com/ckaico" },
+  "homepage": "https://github.com/ckaico/patty",
+  "repository": "https://github.com/ckaico/patty",
+  "license": "Apache-2.0",
+  "keywords": ["patent", "provisional", "prior-art", "trademark", "mcp"],
+  "mcpServers": {
+    "patty": { "command": "node", "args": ["${CLAUDE_PLUGIN_ROOT}/dist/patty.js"] }
+  }
+}
